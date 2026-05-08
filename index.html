@@ -1,0 +1,367 @@
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>GeoGuessr ULTRA PRO+</title>
+
+<link rel="stylesheet" href="https://unpkg.com/leaflet/dist/leaflet.css"/>
+<script src="https://unpkg.com/leaflet/dist/leaflet.js"></script>
+
+<style>
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+}
+
+body{
+    font-family:Arial;
+    background:#050505;
+    color:white;
+    overflow:hidden;
+}
+
+#topbar{
+    height:70px;
+    background:#111;
+    display:flex;
+    justify-content:space-between;
+    align-items:center;
+    padding:0 20px;
+    border-bottom:2px solid #222;
+}
+
+.logo{
+    font-size:26px;
+    color:#00ffcc;
+    font-weight:bold;
+}
+
+.stats{
+    display:flex;
+    gap:15px;
+    align-items:center;
+    font-size:14px;
+}
+
+.value{
+    color:white;
+    font-weight:bold;
+}
+
+#game{
+    display:flex;
+    height:calc(100vh - 70px);
+}
+
+#streetview{
+    flex:1;
+    position:relative;
+    background:#000;
+}
+
+#streetFrame{
+    width:100%;
+    height:100%;
+    border:none;
+    opacity:1;
+    transition:0.4s;
+}
+
+#map{
+    width:35%;
+    min-width:320px;
+    height:100%;
+}
+
+#overlay{
+    position:absolute;
+    inset:0;
+    background:rgba(0,0,0,0.92);
+    z-index:99999;
+    display:flex;
+    flex-direction:column;
+    justify-content:center;
+    align-items:center;
+}
+
+.title{
+    font-size:60px;
+    color:#00ffcc;
+    margin-bottom:15px;
+}
+
+.subtitle{
+    color:#888;
+    margin-bottom:30px;
+}
+
+.play-btn{
+    background:#00ffcc;
+    color:black;
+    border:none;
+    padding:15px 35px;
+    font-size:20px;
+    border-radius:12px;
+    cursor:pointer;
+    font-weight:bold;
+}
+
+#roundResult{
+    position:absolute;
+    top:50%;
+    left:50%;
+    transform:translate(-50%,-50%);
+    background:#111;
+    border:2px solid #00ffcc;
+    border-radius:15px;
+    padding:25px;
+    display:none;
+    z-index:5000;
+    text-align:center;
+    width:300px;
+}
+
+.next-btn{
+    margin-top:15px;
+    background:#00ffcc;
+    border:none;
+    color:black;
+    padding:10px 20px;
+    border-radius:8px;
+    cursor:pointer;
+    font-weight:bold;
+}
+
+#timerBar{
+    position:absolute;
+    top:0;
+    left:0;
+    height:5px;
+    width:100%;
+    background:#00ffcc;
+    z-index:1000;
+}
+
+#comboEffect{
+    position:absolute;
+    top:90px;
+    left:50%;
+    transform:translateX(-50%);
+    font-size:32px;
+    color:gold;
+    font-weight:bold;
+    opacity:0;
+    transition:0.3s;
+    z-index:9999;
+}
+
+.power-btn{
+    background:#222;
+    border:1px solid #00ffcc;
+    color:#00ffcc;
+    padding:6px 10px;
+    border-radius:6px;
+    cursor:pointer;
+    margin-left:5px;
+}
+</style>
+</head>
+
+<body>
+
+<div id="overlay">
+    <div class="title">GEO ULTRA PRO+</div>
+    <div class="subtitle">Better Version</div>
+    <button class="play-btn" onclick="startGame()">START</button>
+</div>
+
+<div id="comboEffect"></div>
+
+<div id="topbar">
+    <div class="logo">🌍 GEO PRO+</div>
+
+    <div class="stats">
+        Score: <span class="value" id="score">0</span>
+        Round: <span class="value" id="round">1</span>
+        Combo: <span class="value" id="combo">x1</span>
+        Lives: <span class="value" id="lives">3</span>
+        Time: <span class="value" id="timer">30</span>
+    </div>
+
+    <div>
+        <button class="power-btn" onclick="extraTime()">+10s</button>
+        <button class="power-btn" onclick="radar()">Radar</button>
+    </div>
+</div>
+
+<div id="game">
+    <div id="streetview">
+        <div id="timerBar"></div>
+        <iframe id="streetFrame"></iframe>
+    </div>
+
+    <div id="map"></div>
+</div>
+
+<div id="roundResult">
+    <h3>Round Done</h3>
+    <p id="distanceText"></p>
+    <p id="pointsText"></p>
+    <button class="next-btn" onclick="nextRound()">NEXT</button>
+</div>
+
+<script>
+
+const LOCATIONS = [
+    {name:"Paris",lat:48.8584,lon:2.2945},
+    {name:"NYC",lat:40.6892,lon:-74.0445},
+    {name:"Giza",lat:29.9792,lon:31.1342},
+    {name:"Tokyo",lat:35.6762,lon:139.6503},
+    {name:"Sydney",lat:-33.8568,lon:151.2153},
+    {name:"Rome",lat:41.8902,lon:12.4922},
+    {name:"Dubai",lat:25.1972,lon:55.2744}
+];
+
+let map, target;
+let score=0, round=1, combo=0, lives=3;
+let timer, timeLeft=30;
+let canGuess=true;
+let used=[];
+
+const scoreEl=document.getElementById("score");
+const roundEl=document.getElementById("round");
+const comboEl=document.getElementById("combo");
+const livesEl=document.getElementById("lives");
+const timerEl=document.getElementById("timer");
+
+function startGame(){
+    document.getElementById("overlay").style.display="none";
+
+    map=L.map("map").setView([20,0],2);
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png").addTo(map);
+
+    map.on("click",handleGuess);
+    nextRound();
+}
+
+function getRandom(){
+    let filtered=LOCATIONS.filter(l=>!used.includes(l.name));
+    if(filtered.length===0){
+        used=[];
+        filtered=LOCATIONS;
+    }
+    let loc=filtered[Math.floor(Math.random()*filtered.length)];
+    used.push(loc.name);
+    return loc;
+}
+
+function nextRound(){
+    document.getElementById("roundResult").style.display="none";
+    canGuess=true;
+
+    target=getRandom();
+
+    document.getElementById("streetFrame").onload=()=>{
+        document.getElementById("streetFrame").style.opacity=1;
+    };
+
+    document.getElementById("streetFrame").style.opacity=0;
+    document.getElementById("streetFrame").src=
+    `https://maps.google.com/maps?q=&layer=c&cbll=${target.lat},${target.lon}&cbp=11,0,0,0,0&output=svembed`;
+
+    resetTimer();
+}
+
+function resetTimer(){
+    clearInterval(timer);
+    timeLeft=30;
+    timerEl.innerText=timeLeft;
+
+    document.getElementById("timerBar").style.width="100%";
+
+    timer=setInterval(()=>{
+        timeLeft--;
+        timerEl.innerText=timeLeft;
+        document.getElementById("timerBar").style.width=(timeLeft/30)*100+"%";
+
+        if(timeLeft<=0){
+            clearInterval(timer);
+            loseLife();
+            showResult(9999,0);
+            canGuess=false;
+        }
+    },1000);
+}
+
+function distance(lat1,lon1,lat2,lon2){
+    const R=6371;
+    const dLat=(lat2-lat1)*Math.PI/180;
+    const dLon=(lon2-lon1)*Math.PI/180;
+
+    const a=
+    Math.sin(dLat/2)**2+
+    Math.cos(lat1*Math.PI/180)*
+    Math.cos(lat2*Math.PI/180)*
+    Math.sin(dLon/2)**2;
+
+    return R*2*Math.atan2(Math.sqrt(a),Math.sqrt(1-a));
+}
+
+function handleGuess(e){
+    if(!canGuess)return;
+    canGuess=false;
+    clearInterval(timer);
+
+    const d=distance(e.latlng.lat,e.latlng.lng,target.lat,target.lon);
+
+    let multiplier=1+combo*0.4;
+
+    if(d<500) combo++;
+    else { combo=0; lives--; }
+
+    comboEl.innerText="x"+multiplier.toFixed(1);
+    livesEl.innerText=lives;
+
+    let points=Math.round(Math.max(0,10000*Math.exp(-d/2000))*multiplier);
+
+    score+=points;
+
+    scoreEl.innerText=score;
+    round++;
+
+    roundEl.innerText=round;
+
+    showResult(d,points);
+
+    if(lives<=0){
+        alert("Game Over! Score: "+score);
+        location.reload();
+    }
+}
+
+function showResult(d,p){
+    document.getElementById("roundResult").style.display="block";
+    document.getElementById("distanceText").innerText="Distance: "+Math.round(d)+" km";
+    document.getElementById("pointsText").innerText="Points: "+p;
+}
+
+function loseLife(){
+    lives--;
+    livesEl.innerText=lives;
+}
+
+function extraTime(){
+    timeLeft+=10;
+}
+
+function radar(){
+    L.circle([target.lat,target.lon],{radius:400000,color:"yellow"}).addTo(map);
+}
+
+</script>
+
+</body>
+</html>
