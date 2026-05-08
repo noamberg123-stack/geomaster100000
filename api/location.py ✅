@@ -1,0 +1,23 @@
+import random
+import json
+
+LOCATIONS = [
+    {"name": "Eiffel Tower", "lat": 48.8584, "lon": 2.2945},
+    {"name": "Statue of Liberty", "lat": 40.6892, "lon": -74.0445},
+    {"name": "Pyramids of Giza", "lat": 29.9792, "lon": 31.1342},
+    {"name": "Tokyo", "lat": 35.6762, "lon": 139.6503},
+    {"name": "Sydney Opera House", "lat": -33.8568, "lon": 151.2153},
+    {"name": "Colosseum", "lat": 41.8902, "lon": 12.4922},
+    {"name": "Burj Khalifa", "lat": 25.1972, "lon": 55.2744}
+]
+
+def handler(request):
+    location = random.choice(LOCATIONS)
+
+    return {
+        "statusCode": 200,
+        "headers": {
+            "Content-Type": "application/json"
+        },
+        "body": json.dumps(location)
+    }
